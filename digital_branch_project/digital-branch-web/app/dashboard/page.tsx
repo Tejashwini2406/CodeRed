@@ -87,6 +87,7 @@ export default function Dashboard() {
     const [amount, setAmount] = useState("");
     const [receiver, setReceiver] = useState("");
     const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error', text: string } | null>(null);
+    const [iotStatus, setIotStatus] = useState<number>(0); // IoT Sensor Status
     const [loading, setLoading] = useState(false);
     const [kycData, setKycData] = useState<any>(null);
 
@@ -132,26 +133,6 @@ export default function Dashboard() {
         }
     }, [router]);
 
-    const fetchLatestUserData = async (name: string) => {
-        try {
-            const res = await axios.get(`http://127.0.0.1:8000/user/${name}`);
-            const userData = res.data.user;
-            const history = res.data.history;
-
-            const fullUser = { ...userData, history };
-            setUser(fullUser);
-            localStorage.setItem('user', JSON.stringify(fullUser));
-            // setBalance(userData.balance); // REMOVED
-
-            if (messages.length === 0) {
-                const welcomeMsg = `${translations['en'].welcome}, ${userData.name}!`;
-                setMessages([{ sender: 'bot', text: welcomeMsg }]);
-                speak(welcomeMsg);
-            }
-        } catch (e) {
-            console.error("Failed to fetch latest user data", e);
-        }
-    };
 
     const speak = (text: string) => {
         if ('speechSynthesis' in window) {
@@ -184,6 +165,52 @@ export default function Dashboard() {
         recognition.onerror = () => setIsListening(false);
         recognition.start();
     };
+
+    const fetchLatestUserData = async (name: string) => {
+        try {
+            const res = await axios.get(`http://127.0.0.1:8000/user/${name}`);
+            const userData = res.data.user;
+            const history = res.data.history;
+
+            const fullUser = { ...userData, history };
+            setUser(fullUser);
+            localStorage.setItem('user', JSON.stringify(fullUser));
+            // setBalance(userData.balance); // REMOVED
+
+            if (messages.length === 0) {
+                const welcomeMsg = `${translations['en'].welcome}, ${userData.name}!`;
+                setMessages([{ sender: 'bot', text: welcomeMsg }]);
+                speak(welcomeMsg);
+            }
+        } catch (e) {
+            console.error("Failed to fetch latest user data", e);
+        }
+    };
+
+    // Sensor Polling for Auto-Logout
+    useEffect(() => {
+        const checkSensor = async () => {
+            try {
+                const res = await axios.get('http://127.0.0.1:8000/iot/status');
+                const val = res.data.ultrasonic;
+                console.log("Sensor Poll Value:", val);
+                setIotStatus(val); // Update UI
+
+                if (val === -1 || val > 100) {
+                    console.warn(`Ultrasonic sensor triggered logout! Value: ${val}`);
+                    localStorage.removeItem('user');
+                    router.push('/');
+                }
+            } catch (e) {
+                // Ignore errors to prevent console spam if backend is down
+            }
+        };
+
+        const interval = setInterval(checkSensor, 2000); // Check every 2 seconds
+        return () => clearInterval(interval);
+    }, [router]);
+
+
 
     const handleSend = async (textOverride?: string) => {
         const msg = textOverride || inputText;
@@ -398,6 +425,12 @@ export default function Dashboard() {
                                 <div className="h-full flex flex-col animate-fade-in relative bg-slate-50/50">
                                     {/* Chat Header */}
                                     <div className="flex items-center justify-between p-4 border-b border-brand-grey/10 bg-white/80 backdrop-blur-md sticky top-0 z-10">
+                                        <div className="flex items-center gap-4">
+                                            {/* Existing header content if any */}
+                                            <div className="px-3 py-1 bg-gray-100 rounded-full text-xs font-mono text-gray-500">
+                                                IoT Sensor: {iotStatus === -1 ? 'Error' : `${iotStatus}cm`}
+                                            </div>
+                                        </div>
                                         <div className="flex items-center gap-3">
                                             <div className="bg-brand-blue/10 p-2 rounded-xl">
                                                 <Activity className="w-5 h-5 text-brand-blue" />
@@ -429,7 +462,9 @@ export default function Dashboard() {
                                                     ? 'bg-brand-blue text-white rounded-br-none shadow-brand-blue/20'
                                                     : 'bg-white text-brand-dark rounded-bl-none border border-brand-grey/5 shadow-sm'
                                                     }`}>
-                                                    {m.text}
+                                                    {m.text.split('**').map((part, index) =>
+                                                        index % 2 === 1 ? <strong key={index}>{part}</strong> : part
+                                                    )}
                                                 </div>
                                             </div>
                                         ))}

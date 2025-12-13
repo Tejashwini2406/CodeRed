@@ -192,7 +192,7 @@ Minimum balance for transfers: ₹500"""
 • Earn interest on savings
 • Build your financial portfolio
 
-Current Savings Balance: ₹{user.savings_balance:,.2f if user else '0.00'}"""
+Current Savings Balance: ₹{user.savings_balance if user else 0:,.2f}"""
 
     # --- WITHDRAW ---
     if "withdraw" in msg or "cash" in msg or "atm" in msg:

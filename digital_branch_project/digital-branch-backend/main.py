@@ -19,10 +19,30 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 
+import threading
+import socket
+import json
+
+import requests
+
+# Helper to Trigger Servo
+def trigger_servo_open():
+    try:
+        # Calls the laptop_receiver.py Command Server
+        requests.post("http://127.0.0.1:6000/send", json={"command": "OPEN"}, timeout=0.2)
+        print("✅ Servo Open Signal Sent!")
+    except Exception as e:
+        print(f"⚠️ Failed to signal servo: {e}")
+
+# Global sensor data store
+sensor_data = {"ultrasonic": 0}
+
+
+
 # CORS config
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"], # RESTRICTED to Frontend only
+    allow_origins=["*"], # Allow all for now to prevent issues
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -94,6 +114,7 @@ def transfer(req: TransferRequest):
 def withdraw(req: TransactionRequest):
     try:
         new_balance = BankingService.withdraw(req.user, req.amount)
+        trigger_servo_open() # Trigger Servo
         return {"status": "success", "new_balance": new_balance}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -101,6 +122,7 @@ def withdraw(req: TransactionRequest):
 @app.post("/banking/deposit")
 def deposit(req: TransactionRequest):
     new_balance = BankingService.deposit(req.user, req.amount)
+    trigger_servo_open() # Trigger Servo
     return {"status": "success", "new_balance": new_balance}
 
 @app.post("/banking/loan")
@@ -160,6 +182,22 @@ def chat(req: ChatRequest):
     user = get_user_by_name(req.user)
     response = get_bot_response(req.message, user)
     return {"response": response}
+
+# --- IOT SENSOR DATA ---
+sensor_data = {"ultrasonic": 0}
+
+class SensorUpdate(BaseModel):
+    ultrasonic: float
+
+@app.post("/iot/update")
+async def update_sensor(data: SensorUpdate):
+    print(f"📡 IoT Update Received: {data}")
+    sensor_data["ultrasonic"] = data.ultrasonic
+    return {"status": "updated", "value": data.ultrasonic}
+
+@app.get("/iot/status")
+async def get_sensor_status():
+    return sensor_data
 
 # --- SUPPORT TICKETS ---
 tickets_db = []  # In-memory ticket storage
