@@ -1,5 +1,5 @@
 "use client";
-import React, { useRef, useState, useCallback } from 'react';
+import React, { useRef, useState, useCallback, useEffect } from 'react';
 import Webcam from 'react-webcam';
 import axios from 'axios';
 import { useRouter } from 'next/navigation';
@@ -13,6 +13,56 @@ const Login = () => {
     const [error, setError] = useState("");
     const [firstClickTime, setFirstClickTime] = useState<number | null>(null);
     const [clickCount, setClickCount] = useState(0);
+    const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+    const [selectedDeviceId, setSelectedDeviceId] = useState<string | undefined>(undefined);
+
+    const handleDevices = useCallback(
+        (mediaDevices: MediaDeviceInfo[]) => {
+            const videoDevices = mediaDevices.filter(({ kind }) => kind === "videoinput");
+            setDevices(videoDevices);
+
+            // 1. Check if user already selected a device in previous session
+            const storedDeviceId = localStorage.getItem('selectedCameraId');
+            const storedDeviceExists = videoDevices.find(d => d.deviceId === storedDeviceId);
+
+            if (storedDeviceExists) {
+                setSelectedDeviceId(storedDeviceId!);
+                return;
+            }
+
+            // 2. Try to auto-select a USB/HDMI camera
+            const usbDevice = videoDevices.find(device =>
+                device.label.toLowerCase().includes('usb') ||
+                device.label.toLowerCase().includes('hdmi') ||
+                device.label.toLowerCase().includes('external')
+            );
+
+            if (usbDevice) {
+                setSelectedDeviceId(usbDevice.deviceId);
+            } else if (videoDevices.length > 0) {
+                // 3. Default to the LAST device (often external cams are added last)
+                setSelectedDeviceId(videoDevices[videoDevices.length - 1].deviceId);
+            }
+        },
+        [setDevices]
+    );
+
+    // Don't call enumerateDevices immediately on mount, wait for onUserMedia
+    // But do it once just in case permission was already granted
+    useEffect(() => {
+        navigator.mediaDevices.enumerateDevices().then(handleDevices);
+    }, [handleDevices]);
+
+    const handleUserMedia = useCallback(() => {
+        // Refresh device list once permission is confirmed/granted
+        navigator.mediaDevices.enumerateDevices().then(handleDevices);
+    }, [handleDevices]);
+
+    const handleDeviceChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+        const id = e.target.value;
+        setSelectedDeviceId(id);
+        localStorage.setItem('selectedCameraId', id);
+    };
 
     const capture = useCallback(async () => {
         const now = Date.now();
@@ -102,11 +152,30 @@ const Login = () => {
                     <p className="text-brand-grey text-sm">Secure Face ID Verification</p>
                 </div>
 
+                {/* Camera Selector */}
+                {devices.length > 0 && (
+                    <div className="w-full mb-4">
+                        <select
+                            className="w-full p-3 rounded-xl bg-brand-bg border border-brand-grey/20 text-brand-dark text-sm outline-none focus:border-brand-blue/50 transition-colors"
+                            value={selectedDeviceId}
+                            onChange={handleDeviceChange}
+                        >
+                            {devices.map((device, key) => (
+                                <option key={key} value={device.deviceId}>
+                                    {device.label || `Camera ${key + 1}`}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+                )}
+
                 <div className="relative w-full aspect-video bg-black rounded-2xl overflow-hidden mb-6 shadow-md border-4 border-white ring-1 ring-brand-grey/10 group">
                     <Webcam
                         audio={false}
                         ref={webcamRef}
                         screenshotFormat="image/jpeg"
+                        videoConstraints={{ deviceId: selectedDeviceId }}
+                        onUserMedia={handleUserMedia}
                         className="w-full h-full object-cover opacity-90 group-hover:opacity-100 transition-opacity"
                     />
                     {/* Scanning Overlay */}
